@@ -40,6 +40,19 @@ local function safely(label: string, fn: () -> ())
 	end
 end
 
+-- Custom fields for round events. Keys are the Enum.AnalyticsCustomFieldKeys names
+-- ("CustomField01"...): 01 = elimination cause, 02 = round modifier id.
+local function roundFields(cause: string?, modifierId: string?): { [string]: string }
+	local fields = {}
+	if cause ~= nil then
+		fields[Enum.AnalyticsCustomFieldKeys.CustomField01.Name] = tostring(cause)
+	end
+	if type(modifierId) == "string" then
+		fields[Enum.AnalyticsCustomFieldKeys.CustomField02.Name] = modifierId
+	end
+	return fields
+end
+
 local function logFunnelStep(player: Player, stepName: string)
 	local record = progress[player]
 	local step = FunnelStep[stepName]
@@ -111,8 +124,9 @@ function Analytics.roundStarted(player: Player)
 	end)
 end
 
--- Call for every participant still in the server when a round ends.
-function Analytics.roundEnded(player: Player, survived: boolean)
+-- Call for every participant still in the server when a round ends. `modifierId` is the
+-- round's modifier (recorded as a custom field on RoundSurvived).
+function Analytics.roundEnded(player: Player, survived: boolean, modifierId: string?)
 	if not isEnabled() then
 		return
 	end
@@ -127,14 +141,14 @@ function Analytics.roundEnded(player: Player, survived: boolean)
 		end
 		if survived then
 			logFunnelStep(player, "FirstSurvive")
-			service:LogCustomEvent(player, "RoundSurvived", 1)
+			service:LogCustomEvent(player, "RoundSurvived", 1, roundFields(nil, modifierId))
 		end
 	end)
 end
 
 -- cause: "meteor", "fell", "reset", "respawned" or "left". The event's value is the
--- seconds the player lasted in the round (1 when unknown).
-function Analytics.eliminated(player: Player, cause: string, secondsSurvived: number?)
+-- seconds the player lasted in the round (1 when unknown). `modifierId` is the round's modifier.
+function Analytics.eliminated(player: Player, cause: string, secondsSurvived: number?, modifierId: string?)
 	if not isEnabled() then
 		return
 	end
@@ -142,12 +156,8 @@ function Analytics.eliminated(player: Player, cause: string, secondsSurvived: nu
 		local value = if type(secondsSurvived) == "number" and secondsSurvived >= 0
 			then math.round(secondsSurvived)
 			else 1
-		-- Custom field keys are the Enum.AnalyticsCustomFieldKeys names ("CustomField01").
-		-- Verify in Studio that the cause shows as a breakdown in the Analytics dashboard.
-		local customFields = {
-			[Enum.AnalyticsCustomFieldKeys.CustomField01.Name] = tostring(cause),
-		}
-		service:LogCustomEvent(player, "Eliminated", value, customFields)
+		-- Verify in Studio that cause and modifier show as breakdowns in the Analytics dashboard.
+		service:LogCustomEvent(player, "Eliminated", value, roundFields(cause, modifierId))
 	end)
 end
 

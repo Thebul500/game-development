@@ -26,6 +26,26 @@ local Theme = {
 	COUNTDOWN_URGENT = Color3.fromRGB(255, 120, 100),
 	URGENT_SECONDS = 5,
 
+	-- Last seconds of a Round: the countdown turns this stronger red and pulses once a second.
+	COUNTDOWN_WARNING = Color3.fromRGB(255, 64, 64),
+	WARNING_SECONDS = 10,
+	-- Peak UIScale of each pulse (tweens 1 -> this -> 1).
+	PULSE_SCALE = 1.15,
+	PULSE_SECONDS = 0.22, -- one way; the tween reverses, so a pulse takes twice this
+
+	-- Round modifier: the Intermission announcement card and the in-round tag.
+	MODIFIER_ACCENT = Color3.fromRGB(170, 120, 255),
+	MODIFIER_TAG_TEXT = Color3.fromRGB(255, 255, 255),
+
+	-- Personal result line in Results.
+	RESULT_SURVIVED_TEXT = Color3.fromRGB(255, 214, 80),
+	RESULT_ELIMINATED_TEXT = Color3.fromRGB(255, 255, 255),
+
+	-- First-round tip: how long it stays fully visible, and its fade times.
+	TIP_HOLD_SECONDS = 4.2,
+	TIP_FADE_IN_SECONDS = 0.3,
+	TIP_FADE_OUT_SECONDS = 0.5,
+
 	-- Status pill colours (keys match Protocol.Status values, plus SittingOut for AFK).
 	StatusColors = {
 		Waiting = Color3.fromRGB(125, 128, 138),

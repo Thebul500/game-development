@@ -4,6 +4,10 @@
 	finds the lobby spawn, picks random points on the arena floor, and moves players
 	between the lobby, the arena and the deck. All geometry is read from the Floor part,
 	so a hand-built arena model named Config.Arena.NAME with a "Floor" part also works.
+
+	The floor's X/Z size can be scaled for a round (Shrinking Arena modifier) with
+	setFloorScale and put back with resetFloor. Bounds checks and random points read the
+	floor's live size, so they follow the shrink. The spectator deck never moves.
 ]]
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -21,11 +25,16 @@ local LOBBY_SCATTER = 4
 -- Keep spectators this far inside the deck edges.
 local DECK_EDGE_PADDING = 3
 local FALLBACK_LOBBY_CFRAME = CFrame.new(0, 10, 0)
+-- setFloorScale never makes the floor smaller than this fraction of its original size.
+local MIN_FLOOR_SCALE = 0.1
 
 local ArenaService = {}
 
 local floor: BasePart? = nil
 local deck: BasePart? = nil
+-- The floor's size and placement when init ran, so a scaled floor can be restored exactly.
+local originalFloorSize: Vector3? = nil
+local originalFloorCFrame: CFrame? = nil
 local lobbyCFrame = FALLBACK_LOBBY_CFRAME
 local rng = Random.new()
 local initialized = false
@@ -122,6 +131,8 @@ function ArenaService.init()
 		return
 	end
 	floor = findOrBuildArena()
+	originalFloorSize = floor.Size
+	originalFloorCFrame = floor.CFrame
 	deck = findOrBuildDeck(floor)
 	lobbyCFrame = findLobbyCFrame()
 	initialized = true
@@ -129,6 +140,23 @@ end
 
 function ArenaService.getArenaCenter(): Vector3
 	return getFloor().Position
+end
+
+-- Scales the floor's X and Z to `scale` times its original size (clamped to 0.1..1),
+-- keeping its thickness, centre and rotation. Used by the Shrinking Arena modifier.
+function ArenaService.setFloorScale(scale: number)
+	local floorPart = getFloor()
+	assert(originalFloorSize ~= nil and originalFloorCFrame ~= nil, "ArenaService.init must run first")
+	-- NaN fails the comparison, so it falls back to full size too.
+	local safeScale = if type(scale) == "number" and scale == scale then math.clamp(scale, MIN_FLOOR_SCALE, 1) else 1
+	floorPart.Size = Vector3.new(originalFloorSize.X * safeScale, originalFloorSize.Y, originalFloorSize.Z * safeScale)
+	-- Re-apply the CFrame so the floor stays centred exactly where it was.
+	floorPart.CFrame = originalFloorCFrame
+end
+
+-- Puts the floor back to its original size and placement.
+function ArenaService.resetFloor()
+	ArenaService.setFloorScale(1)
 end
 
 -- A random point on the top surface of the floor, `padding` studs inside its edges

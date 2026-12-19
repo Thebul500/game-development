@@ -12,8 +12,19 @@
 		aliveCount: number,       -- participants alive this round
 		participantCount: number, -- players who started this round
 		message: string,          -- short line for the HUD banner
+		modifier: {               -- this or the upcoming round's modifier; nil in Waiting
+			id: string, name: string, description: string,
+		}?,
 		players: {                -- keyed by tostring(player.UserId)
-			[string]: { status: Status, afk: boolean, streak: number },
+			[string]: {
+				status: Status,
+				afk: boolean,
+				streak: number,        -- current streak this session
+				bestStreak: number,    -- lifetime best streak (saved)
+				survivals: number,     -- lifetime survivals (saved)
+				lastSeconds: number?,  -- seconds survived in their most recent round; nil before one
+				bestSeconds: number,   -- lifetime best seconds survived in one round (saved)
+			},
 		},
 	}
 ]]
@@ -29,7 +40,17 @@ Protocol.Status = table.freeze({
 	Survived = "Survived" :: Status, -- lasted until the round timer ended
 })
 
-export type PlayerEntry = { status: Status, afk: boolean, streak: number }
+export type PlayerEntry = {
+	status: Status,
+	afk: boolean,
+	streak: number,
+	bestStreak: number,
+	survivals: number,
+	lastSeconds: number?,
+	bestSeconds: number,
+}
+
+export type PublicModifier = { id: string, name: string, description: string }
 
 export type Snapshot = {
 	phase: string,
@@ -38,6 +59,7 @@ export type Snapshot = {
 	aliveCount: number,
 	participantCount: number,
 	message: string,
+	modifier: PublicModifier?,
 	players: { [string]: PlayerEntry },
 }
 
@@ -57,6 +79,15 @@ function Protocol.isSnapshot(value: any): boolean
 	end
 	if value.endsAt ~= nil and type(value.endsAt) ~= "number" then
 		return false
+	end
+	if value.modifier ~= nil then
+		local modifier = value.modifier
+		if type(modifier) ~= "table" or type(modifier.id) ~= "string" then
+			return false
+		end
+		if type(modifier.name) ~= "string" or type(modifier.description) ~= "string" then
+			return false
+		end
 	end
 	return type(value.players) == "table"
 end

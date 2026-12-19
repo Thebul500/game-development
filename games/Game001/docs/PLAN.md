@@ -52,3 +52,31 @@ No `.txt` files under `src/` or `tests/` (Rojo turns them into StringValues). Wo
 ## What can't be verified here
 
 No Luau runtime or Studio in the cloud build, so code is checked by careful review only. Studio must confirm: Rojo sync, the tests, the round loop, meteor hits, HUD layout on phone sizes, and analytics calls.
+
+---
+
+# Round 2 plan
+
+## Shared contract (done by coordinator)
+- `src/shared/Modifiers.luau` (pure): `List`, `CLASSIC_ID`, `get(id)`, `pick(previousId, nextRoundNumber, random)`, `hazardTuning(baseHazards, definition)`, `arenaScaleAt(definition, progress)`, `toPublic(definition)`.
+- `Config.Stats` block added.
+- `Protocol`: snapshot gains `modifier` (PublicModifier or nil); player entries gain `bestStreak`, `survivals`, `lastSeconds`, `bestSeconds`. `isSnapshot` checks the modifier shape.
+
+## Server (`src/server/`)
+| File | Change |
+| --- | --- |
+| `StatsSchema.luau` (new, pure) | `CURRENT_VERSION`, `default()`, `sanitize(raw)` (any input to a valid record), `newSession()`, `applySession(stored, session)` (adds deltas, keeps maxima; returns a new record), `isSessionEmpty(session)`. |
+| `StatsStore.luau` (new) | DataStore load/save with retries, Studio store suffix, autosave, PlayerRemoving and BindToClose saves, memory-only fallback. Feeds loaded values to PlayerStatusService. |
+| `ModifierService.luau` (new) | Holds current modifier; `rollNext(roundNumber)`, `getCurrent()`, `applyForRound(roundSeconds)`, `reset()` (restores gravity and floor size). Shrink driven by `Modifiers.arenaScaleAt`. |
+| `HazardService.luau` | `startRound(roundSeconds, tuning)` uses the tuning table; column hit test. |
+| `ArenaService.luau` | `setFloorScale(scale)` (keeps centre, anchored), `resetFloor()`. Bounds checks and random points already read the live floor size; confirm. |
+| `PlayerStatusService.luau` | Lifetime fields, `lastSeconds`, `bestSeconds`, `Best` leaderstat; snapshot entries per Protocol. |
+| `RoundService.luau` | Roll at Intermission, apply at Round, reset at Results and in recover; record seconds survived; include `modifier` in snapshot. |
+| `Analytics.luau` | Add the modifier id as a custom field on round events (inside pcall). |
+| `Main.server.luau` | Init StatsStore and ModifierService in order. |
+
+## Client (`src/client/`)
+Modifier announcement card and round tag, first-round tip, final-10-seconds pulse, personal results line. All values from the snapshot; nil-safe for missing fields.
+
+## Tests (`tests/`)
+New `Modifiers.spec`, `StatsSchema.spec`; update `Protocol.spec` and `Config.spec`.

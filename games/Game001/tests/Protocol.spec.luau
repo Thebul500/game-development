@@ -1,8 +1,9 @@
 --[[
 	Protocol.spec
 	Unit tests for ReplicatedStorage.Shared.Protocol: isSnapshot() accepts a valid
-	snapshot (endsAt may be nil) and rejects non-tables and missing or wrong-typed
-	fields; the Status enum values; playerKey(); and that the module is frozen.
+	snapshot (endsAt and modifier may be nil) and rejects non-tables, missing or
+	wrong-typed fields and a malformed modifier; the Status enum values; playerKey();
+	and that the module is frozen.
 	Run by RunAll.
 ]]
 
@@ -20,9 +21,31 @@ return function(it, expect)
 			aliveCount = 2,
 			participantCount = 4,
 			message = "Dodge the meteors!",
+			modifier = {
+				id = "LowGravity",
+				name = "Low Gravity",
+				description = "You jump much higher.",
+			},
 			players = {
-				["1"] = { status = Protocol.Status.Alive, afk = false, streak = 2 },
-				["2"] = { status = Protocol.Status.Eliminated, afk = true, streak = 0 },
+				["1"] = {
+					status = Protocol.Status.Alive,
+					afk = false,
+					streak = 2,
+					bestStreak = 5,
+					survivals = 12,
+					lastSeconds = 60,
+					bestSeconds = 60,
+				},
+				-- lastSeconds is nil before a player's first round.
+				["2"] = {
+					status = Protocol.Status.Eliminated,
+					afk = true,
+					streak = 0,
+					bestStreak = 0,
+					survivals = 0,
+					lastSeconds = nil,
+					bestSeconds = 0,
+				},
 			},
 		}
 	end
@@ -46,6 +69,54 @@ return function(it, expect)
 		snapshot.message = ""
 		snapshot.players = {}
 		expect.equal(Protocol.isSnapshot(snapshot), true)
+	end)
+
+	it("isSnapshot accepts modifier nil (Waiting)", function()
+		local snapshot = validSnapshot()
+		snapshot.phase = "Waiting"
+		snapshot.modifier = nil
+		expect.equal(Protocol.isSnapshot(snapshot), true)
+	end)
+
+	it("isSnapshot accepts every modifier from Modifiers.toPublic", function()
+		local Modifiers = TestKit.requireModule("ReplicatedStorage", "Shared", "Modifiers")
+		for _, definition in Modifiers.List do
+			local snapshot = validSnapshot()
+			snapshot.modifier = Modifiers.toPublic(definition)
+			expect.equal(Protocol.isSnapshot(snapshot), true, definition.id)
+		end
+	end)
+
+	it("isSnapshot rejects a malformed modifier", function()
+		local function withModifier(modifier: any): boolean
+			local snapshot = validSnapshot()
+			snapshot.modifier = modifier
+			return Protocol.isSnapshot(snapshot)
+		end
+		local function goodModifier()
+			return { id = "Classic", name = "Classic", description = "Dodge the meteors." }
+		end
+		expect.equal(withModifier("LowGravity"), false, "modifier is a string")
+		expect.equal(withModifier(true), false, "modifier is a boolean")
+		expect.equal(withModifier(3), false, "modifier is a number")
+		for _, field in { "id", "name", "description" } do
+			local modifier = goodModifier()
+			modifier[field] = nil
+			expect.equal(withModifier(modifier), false, "missing " .. field)
+		end
+		local wrong = {
+			{ "id", 1 },
+			{ "id", true },
+			{ "id", {} },
+			{ "name", 2 },
+			{ "description", false },
+		}
+		for _, pair in wrong do
+			local modifier = goodModifier()
+			modifier[pair[1]] = pair[2]
+			expect.equal(withModifier(modifier), false, pair[1] .. " = " .. tostring(pair[2]))
+		end
+		expect.equal(withModifier(goodModifier()), true, "the good modifier itself")
 	end)
 
 	it("isSnapshot rejects non-tables", function()

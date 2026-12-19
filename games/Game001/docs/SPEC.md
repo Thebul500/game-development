@@ -51,3 +51,34 @@ Publishing, monetization, DataStores (stats reset each server), badges, multiple
 6. Surviving a round gives +1 Survivals and +1 Streak in the player list.
 7. Sitting out keeps you out of the next round and the HUD shows it.
 8. Firing remotes with bad arguments or spam (via `execute_luau` in the Client context) changes nothing and causes no errors.
+
+---
+
+# Round 2 features (2026-12-19)
+
+## 1. Round modifiers
+- When Intermission starts, the server rolls the next round's modifier (`src/shared/Modifiers.luau`). Round 1 of a server is always Classic; a non-Classic modifier never repeats back to back.
+- The HUD announces it during Intermission ("Next round: Low Gravity", plus its one-line description) and shows a small tag during the Round and Results.
+- Modifiers: **Classic**, **Meteor Storm** (more, faster waves), **Giant Meteors** (bigger blast, more warning), **Low Gravity** (Workspace.Gravity 80 for the round), **Shrinking Arena** (floor shrinks to 55% across the round).
+- The server applies the modifier at Round start and always restores gravity, jump height and arena size at Results and on recovery after an error. (At shutdown the world is discarded, so nothing needs restoring.)
+- **Fairness fix:** a meteor hits everyone standing in or jumping above its circle (a vertical column up to 30 studs above the floor), so a high jump no longer dodges it.
+
+## 2. Saved stats
+- Lifetime Survivals, best streak, rounds played and best seconds survived are saved with DataStoreService under `User_<UserId>` (Roblox Right to Erasure templates use this format).
+- Saves use UpdateAsync with session deltas (never blind overwrites), on a 3-minute autosave, when a player leaves, and at shutdown (BindToClose, 25 s cap).
+- Studio uses a separate store (`..._Studio`). If DataStores are unavailable (unpublished place, Studio API access off), the server warns once and keeps stats in memory for that session. The game never breaks because saving failed.
+- Player list (leaderstats): Survivals (lifetime), Streak (this session), Best (best streak).
+
+## 3. Feedback and onboarding (HUD)
+- First round a player is in: a short tip "Red circles show where meteors land. Keep moving!" for about 5 s, once per session.
+- Last 10 s of a round: the countdown turns the warning colour and pulses.
+- Results: a personal line, "You survived! Streak 3" or "You lasted 42s (best 51s)".
+
+## Round 2 acceptance criteria
+1. Round 1 is Classic; later rounds show varied modifiers announced during Intermission.
+2. Low Gravity visibly raises jumps and gravity is back to normal in the next Intermission.
+3. Shrinking Arena shrinks the floor during the round and it is full size again next round.
+4. Jumping straight up over a red circle still gets you hit.
+5. In an unpublished place with no API access, Output shows one stats warning and play continues normally.
+6. With Studio API access on in a published test place, Survivals and Best persist across playtests.
+7. The tip, the final-10-seconds pulse and the personal results line appear on the HUD.

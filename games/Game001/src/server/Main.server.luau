@@ -22,15 +22,30 @@ local function startStep(name: string, fn: () -> ())
 end
 
 local RoundService -- required in its own step below, then started at the end
+local PlayerStatusService -- set in its step; StatsStore's load callback uses it once set
 
 startStep("Net", function()
 	require(Server.Net).init()
 end)
+startStep("StatsStore", function()
+	-- When a player's saved stats finish loading, refresh their leaderstats and snapshot entry.
+	-- A load that finishes before PlayerStatusService is ready needs nothing: addPlayer reads
+	-- the loaded values itself.
+	require(Server.StatsStore).init(function(player)
+		if PlayerStatusService ~= nil then
+			PlayerStatusService.refreshLifetime(player)
+		end
+	end)
+end)
 startStep("PlayerStatusService", function()
-	require(Server.PlayerStatusService).init()
+	PlayerStatusService = require(Server.PlayerStatusService)
+	PlayerStatusService.init()
 end)
 startStep("ArenaService", function()
 	require(Server.ArenaService).init()
+end)
+startStep("ModifierService", function()
+	require(Server.ModifierService).init()
 end)
 startStep("Analytics", function()
 	require(Server.Analytics).init()

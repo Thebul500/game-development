@@ -74,6 +74,22 @@ local Config = {
 		SetAfk = { capacity = 3, refillPerSecond = 1 },
 	},
 
+	-- Persistent stats (DataStoreService). Lifetime Survivals, best streak, rounds played and
+	-- best seconds survived are saved per player under the key "User_<UserId>" (the format
+	-- Roblox's Right to Erasure templates expect). If DataStores are unavailable (for example
+	-- an unpublished place, or Studio API access off) the game keeps stats in memory only.
+	Stats = {
+		ENABLED = true,
+		STORE_NAME = "Game001_PlayerStats_v1",
+		-- Studio playtests use a separate store so test data never mixes with live players.
+		STUDIO_STORE_SUFFIX = "_Studio",
+		KEY_PREFIX = "User_",
+		AUTOSAVE_SECONDS = 180,
+		MAX_RETRIES = 3,
+		-- Shutdown saves must finish inside Roblox's 30 s BindToClose window.
+		SHUTDOWN_WAIT_SECONDS = 25,
+	},
+
 	-- Server-side analytics (AnalyticsService). Calls are wrapped so failures never break play.
 	ANALYTICS_ENABLED = true,
 

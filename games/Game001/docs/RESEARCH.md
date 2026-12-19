@@ -41,3 +41,12 @@ Gathered before the build from primary sources (Rojo repo and docs, Roblox Creat
 5. Raised intermission to 20 s, kept hazards telegraphed and server-decided.
 6. Rewrote the Windows playtest prompt around the real Studio MCP tool names (`execute_luau`, `start_stop_play`, `get_console_output`).
 7. Followed Rojo's own template layout and kept `.txt` files out of synced folders.
+
+## Round 2 research (stats and modifiers)
+
+- **DataStores:** `GetDataStore` is still the API. Prefer `UpdateAsync` when a write depends on the stored value or several servers may write the key; wrap every call in `pcall`, retry transient failures with backoff and jitter. Load once on join, autosave on a timer (official sample ~180 s), save on PlayerRemoving and in `game:BindToClose` (30 s limit). Key names max 50 chars; use stable ids like `User_<UserId>`. (create.roblox.com/docs/cloud-services/data-stores/best-practices, .../error-codes-and-limits)
+- **Studio:** with "Enable Studio Access to API Services" off, calls fail with 403 StudioAccessToApisNotAllowed. Studio uses the same stores as live servers, so use a separate store name in Studio. Unpublished-place error wording is *unconfirmed*; we just treat any failure as "memory only".
+- **Session locking:** the official purchase guide locks sessions; for stats-only data with UpdateAsync deltas we skip locking (judgement call, documented).
+- **Right to Erasure:** developers must delete personal data on request; Roblox's RTBF templates can auto-delete keys like `User_<UserId>`. (create.roblox.com/docs/production/publishing/RTBF-and-creators)
+- **Modifiers:** Natural Disaster Survival announces each disaster before it hits (secondary source). Cheap server-only options: low gravity (Workspace.Gravity, default 196.2), shrinking anchored floor, giant meteors, meteor storm. Avoid server-applied knockback (characters are client-simulated). Gravity replication to client characters is *unconfirmed* in docs; verify in Studio.
+- **Jump defaults:** StarterPlayer CharacterJumpHeight 7.2, CharacterJumpPower 50; check which one the Baseplate uses.

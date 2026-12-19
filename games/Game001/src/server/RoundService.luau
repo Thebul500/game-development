@@ -5,6 +5,9 @@
 	eliminations, finishes rounds (rewards, results message) and broadcasts Protocol
 	snapshots to every client whenever something changed.
 
+	Round modifiers (ModifierService): rolled when Intermission starts, applied when the
+	Round starts, and undone (gravity, floor size) at Results and in recover().
+
 	Who is in the current round is tracked here in `participants`, not from statuses or AFK,
 	so toggling AFK mid-round never changes the round.
 ]]
@@ -15,6 +18,7 @@ local Workspace = game:GetService("Workspace")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Config = require(Shared:WaitForChild("Config"))
+local Modifiers = require(Shared:WaitForChild("Modifiers"))
 local Protocol = require(Shared:WaitForChild("Protocol"))
 local RoundStateMachine = require(Shared:WaitForChild("RoundStateMachine"))
 
@@ -22,6 +26,7 @@ local Analytics = require(script.Parent.Analytics)
 local ArenaService = require(script.Parent.ArenaService)
 local Character = require(script.Parent.Character)
 local HazardService = require(script.Parent.HazardService)
+local ModifierService = require(script.Parent.ModifierService)
 local Net = require(script.Parent.Net)
 local PlayerStatusService = require(script.Parent.PlayerStatusService)
 local Validate = require(script.Parent.Validate)
@@ -50,8 +55,9 @@ local state = {
 	participantCount = 0,
 }
 
--- [Player] = { alive: boolean, connections: { RBXScriptConnection } } for everyone who
--- started the current round. Kept through Results so aliveCount still shows the survivors.
+-- [Player] = { alive: boolean, eliminatedAt: number?, connections: { RBXScriptConnection } }
+-- for everyone who started the current round. Kept through Results so aliveCount still
+-- shows the survivors. eliminatedAt is the server time they were knocked out.
 local participants = {}
 -- [Player] = true for players moved to the spectator deck this round.
 local spectators = {}
@@ -63,6 +69,12 @@ local started = false
 
 local function serverNow(): number
 	return Workspace:GetServerTimeNow()
+end
+
+-- Id of the current round's modifier for analytics, or nil when none is set.
+local function currentModifierId(): string?
+	local modifier = ModifierService.getCurrent()
+	return if modifier ~= nil then modifier.id else nil
 end
 
 local function countAlive(): number
@@ -83,6 +95,7 @@ local function buildSnapshot(): Protocol.Snapshot
 		aliveCount = countAlive(),
 		participantCount = state.participantCount,
 		message = state.message,
+		modifier = ModifierService.getPublic(), -- nil in Waiting (cleared there)
 		players = PlayerStatusService.snapshotPlayers(),
 	}
 end
@@ -127,6 +140,7 @@ function RoundService.eliminate(player: Player, cause: string)
 
 	-- Mark them out before killing the character, so the resulting Died event is a no-op.
 	record.alive = false
+	record.eliminatedAt = serverNow()
 	PlayerStatusService.set(player, Status.Eliminated)
 
 	if cause == "meteor" or cause == "fell" then
@@ -136,11 +150,11 @@ function RoundService.eliminate(player: Player, cause: string)
 		end
 	end
 
-	Analytics.eliminated(player, cause, serverNow() - roundStartedAt)
+	Analytics.eliminated(player, cause, record.eliminatedAt - roundStartedAt, currentModifierId())
 end
 
 local function addParticipant(player: Player)
-	local record = { alive = true, connections = {} }
+	local record = { alive = true, eliminatedAt = nil, connections = {} }
 	participants[player] = record
 
 	local _, humanoid = Character.getParts(player)
@@ -174,8 +188,13 @@ local function checkFalls()
 		return
 	end
 	for player, record in participants do
-		if record.alive and ArenaService.isOutOfBounds(player) then
-			RoundService.eliminate(player, "fell")
+		if record.alive then
+			-- A participant whose character lost its Humanoid or root part can't be hit or
+			-- bounds-checked (an exploiter could delete them), so that counts as out.
+			local _, humanoid, root = Character.getParts(player)
+			if humanoid == nil or root == nil or ArenaService.isOutOfBounds(player) then
+				RoundService.eliminate(player, "fell")
+			end
 		end
 	end
 end
@@ -183,7 +202,10 @@ end
 local function startRound()
 	clearParticipants()
 	state.roundNumber += 1
-	state.message = ROUND_MESSAGE
+	local modifier = ModifierService.getCurrent()
+	state.message = if modifier ~= nil and modifier.id ~= Modifiers.CLASSIC_ID
+		then string.format("%s! %s", modifier.name, ROUND_MESSAGE)
+		else ROUND_MESSAGE
 	roundStartedAt = serverNow()
 
 	local count = 0
@@ -197,7 +219,9 @@ local function startRound()
 	end
 	state.participantCount = count
 
-	HazardService.startRound(Config.ROUND_SECONDS)
+	-- Gravity, arena shrink and hazard tuning for this round's modifier.
+	local tuning = ModifierService.applyForRound(Config.ROUND_SECONDS)
+	HazardService.startRound(Config.ROUND_SECONDS, tuning)
 end
 
 local function resultsMessage(survivors: { Player }): string
@@ -216,8 +240,19 @@ local function resultsMessage(survivors: { Player }): string
 	return message
 end
 
+-- Seconds a participant lasted: until elimination, or the full round for survivors.
+local function secondsSurvived(record): number
+	if record.alive or record.eliminatedAt == nil then
+		return Config.ROUND_SECONDS
+	end
+	return math.clamp(record.eliminatedAt - roundStartedAt, 0, Config.ROUND_SECONDS)
+end
+
 local function finishRound()
 	HazardService.stopRound()
+	-- Gravity and floor size go back to normal before anyone is moved.
+	ModifierService.reset()
+	local modifierId = currentModifierId()
 
 	local survivors = {}
 	for player, record in participants do
@@ -226,8 +261,8 @@ local function finishRound()
 			if record.alive then
 				table.insert(survivors, player)
 			else
-				PlayerStatusService.resetStreak(player)
-				Analytics.roundEnded(player, false)
+				PlayerStatusService.recordRoundResult(player, false, secondsSurvived(record))
+				Analytics.roundEnded(player, false, modifierId)
 			end
 		end
 	end
@@ -237,8 +272,8 @@ local function finishRound()
 
 	for _, player in survivors do
 		PlayerStatusService.set(player, Status.Survived)
-		PlayerStatusService.recordSurvival(player)
-		Analytics.roundEnded(player, true)
+		PlayerStatusService.recordRoundResult(player, true, Config.ROUND_SECONDS)
+		Analytics.roundEnded(player, true, modifierId)
 		ArenaService.teleportToLobby(player)
 	end
 	-- The round is over, so spectators come back down too.
@@ -260,11 +295,14 @@ local function enterPhase(phase: RoundStateMachine.Phase)
 	if phase == Phase.Waiting then
 		clearParticipants()
 		PlayerStatusService.setAll(Status.Waiting)
+		-- No modifier is shown while waiting; the next Intermission rolls a fresh one.
+		ModifierService.clear()
 		state.message = WAITING_MESSAGE
 	elseif phase == Phase.Intermission then
 		clearParticipants()
 		PlayerStatusService.setAll(Status.Waiting)
-		state.message = string.format("Round %d starts soon. Get ready!", state.roundNumber + 1)
+		local modifier = ModifierService.rollNext(state.roundNumber + 1)
+		state.message = string.format("Next round: %s", modifier.name)
 	elseif phase == Phase.Round then
 		startRound()
 	elseif phase == Phase.Results then
@@ -298,6 +336,14 @@ end
 local function recover()
 	local steps = {
 		{ "stop hazards", HazardService.stopRound },
+		{
+			"reset modifier",
+			function()
+				-- Restores gravity and the floor even if the error hit mid-round.
+				ModifierService.reset()
+				ModifierService.clear()
+			end,
+		},
 		{
 			"return players to lobby",
 			function()

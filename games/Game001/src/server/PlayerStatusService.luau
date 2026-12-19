@@ -1,7 +1,12 @@
 --[[
 	PlayerStatusService
 	Server record of every player's round status, AFK flag and stats. Stats live in a
-	"leaderstats" folder (Survivals, Streak) so they show in the player list.
+	"leaderstats" folder so they show in the player list:
+		Survivals - lifetime survivals (saved, from StatsStore)
+		Streak    - current survival streak (this session only)
+		Best      - lifetime best streak (saved, from StatsStore)
+	Lifetime values are read from StatsStore.getLifetime(); StatsStore never requires this
+	module (Main passes refreshLifetime as StatsStore's onLoaded callback instead).
 	Any change marks the service dirty; RoundService calls consumeDirty() each tick and
 	broadcasts a snapshot when something changed.
 ]]
@@ -13,6 +18,7 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Protocol = require(Shared:WaitForChild("Protocol"))
 
 local Character = require(script.Parent.Character)
+local StatsStore = require(script.Parent.StatsStore)
 
 local Status = Protocol.Status
 
@@ -20,7 +26,9 @@ local PlayerStatusService = {}
 
 local statuses = {} -- [Player] = Status; a player is "tracked" while they have an entry here
 local afk = {} -- [Player] = boolean
-local stats = {} -- [Player] = { survivals: IntValue, streak: IntValue }
+local stats = {} -- [Player] = { survivals: IntValue, streak: IntValue, best: IntValue }
+local lifetime = {} -- [Player] = StatsSchema record from StatsStore.getLifetime (cached for snapshots)
+local lastSeconds = {} -- [Player] = seconds survived in their most recent round (absent before one)
 local dirty = false
 local initialized = false
 
@@ -51,9 +59,12 @@ local function addPlayer(player: Player)
 	leaderstats.Name = "leaderstats" -- exact name the player list looks for
 	local survivals = newIntValue("Survivals", leaderstats)
 	local streak = newIntValue("Streak", leaderstats)
+	local best = newIntValue("Best", leaderstats)
 	leaderstats.Parent = player
-	stats[player] = { survivals = survivals, streak = streak }
+	stats[player] = { survivals = survivals, streak = streak, best = best }
 
+	-- Whatever StatsStore knows now (zeros until their saved stats load; the load calls refreshLifetime).
+	PlayerStatusService.refreshLifetime(player)
 	markDirty()
 end
 
@@ -64,6 +75,8 @@ local function removePlayer(player: Player)
 	statuses[player] = nil
 	afk[player] = nil
 	stats[player] = nil
+	lifetime[player] = nil
+	lastSeconds[player] = nil
 	markDirty()
 end
 
@@ -140,22 +153,45 @@ function PlayerStatusService.countWithStatus(status: Protocol.Status): number
 	return count
 end
 
-function PlayerStatusService.recordSurvival(player: Player)
+-- Re-reads the player's lifetime stats from StatsStore into leaderstats and the snapshot
+-- cache. Called on join, when their saved stats finish loading, and after each round.
+function PlayerStatusService.refreshLifetime(player: Player)
+	local playerStats = stats[player]
+	if playerStats == nil then
+		return -- not tracked yet (addPlayer reads it then) or already left
+	end
+	local record = StatsStore.getLifetime(player)
+	lifetime[player] = record
+	playerStats.survivals.Value = record.survivals
+	playerStats.best.Value = record.bestStreak
+	markDirty()
+end
+
+--[[
+	Records a finished round for a participant still in the server: a survival adds 1 to
+	their streak, an elimination resets it; `secondsSurvived` becomes their lastSeconds.
+	The result goes to StatsStore (lifetime counts and bests), then leaderstats refresh.
+]]
+function PlayerStatusService.recordRoundResult(player: Player, survived: boolean, secondsSurvived: number)
 	local playerStats = stats[player]
 	if playerStats == nil then
 		return
 	end
-	playerStats.survivals.Value += 1
-	playerStats.streak.Value += 1
-	markDirty()
-end
-
-function PlayerStatusService.resetStreak(player: Player)
-	local playerStats = stats[player]
-	if playerStats == nil or playerStats.streak.Value == 0 then
-		return
+	if survived then
+		playerStats.streak.Value += 1
+	else
+		playerStats.streak.Value = 0
 	end
-	playerStats.streak.Value = 0
+	-- Ignore NaN/inf/negative values rather than showing them on the HUD.
+	local isUsableSeconds = type(secondsSurvived) == "number"
+		and secondsSurvived == secondsSurvived -- false only for NaN
+		and secondsSurvived >= 0
+		and secondsSurvived ~= math.huge
+	if isUsableSeconds then
+		lastSeconds[player] = math.floor(secondsSurvived * 10 + 0.5) / 10
+	end
+	StatsStore.recordRound(player, survived, playerStats.streak.Value, secondsSurvived)
+	PlayerStatusService.refreshLifetime(player)
 	markDirty()
 end
 
@@ -164,10 +200,15 @@ function PlayerStatusService.snapshotPlayers(): { [string]: Protocol.PlayerEntry
 	local entries = {}
 	for player, status in statuses do
 		local playerStats = stats[player]
+		local record = lifetime[player]
 		entries[Protocol.playerKey(player)] = {
 			status = status,
 			afk = afk[player] == true,
 			streak = if playerStats then playerStats.streak.Value else 0,
+			bestStreak = if record then record.bestStreak else 0,
+			survivals = if record then record.survivals else 0,
+			lastSeconds = lastSeconds[player], -- nil before their first round
+			bestSeconds = if record then record.bestSeconds else 0,
 		}
 	end
 	return entries
