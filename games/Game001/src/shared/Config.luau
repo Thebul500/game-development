@@ -1,0 +1,87 @@
+--[[
+	Config
+	Tunable settings for Game001, shared by server and client.
+	Nothing secret belongs here: everything in ReplicatedStorage is visible to clients.
+	The whole table is deep-frozen, so a typo that tries to write to it errors loudly.
+]]
+
+local function deepFreeze<T>(t: T): T
+	for _, value in t :: any do
+		if type(value) == "table" and not table.isfrozen(value) then
+			deepFreeze(value)
+		end
+	end
+	return table.freeze(t :: any)
+end
+
+local Config = {
+	-- Players needed before a round can start. 1 lets you playtest solo in Studio.
+	MIN_PLAYERS = 1,
+
+	-- Phase lengths in seconds. Research note: 15 to 30s intermissions are common;
+	-- 20s gives a mid-round joiner a short wait. Shorten while playtesting if you like.
+	INTERMISSION_SECONDS = 20,
+	ROUND_SECONDS = 60,
+	RESULTS_SECONDS = 6,
+
+	-- How often the server round loop runs (seconds).
+	TICK_SECONDS = 0.25,
+
+	Arena = {
+		NAME = "Game001_Arena",
+		CENTER = Vector3.new(0, 60, 250),
+		SIZE = Vector3.new(90, 4, 90),
+		-- A participant whose root part drops this far below the floor centre is eliminated.
+		FALL_MARGIN = 15,
+		-- Spawns and meteor targets stay this many studs inside the floor edge.
+		EDGE_PADDING = 8,
+	},
+
+	-- Where eliminated players watch the rest of the round (keeps them engaged).
+	SpectatorDeck = {
+		NAME = "Game001_SpectatorDeck",
+		-- Placed beside the arena, slightly higher, facing it.
+		OFFSET_FROM_ARENA = Vector3.new(85, 12, 0), -- ~28 stud gap: too far to jump back in
+		SIZE = Vector3.new(24, 2, 40),
+	},
+
+	Hazards = {
+		FOLDER_NAME = "Game001_Hazards",
+		FIRST_WAVE_DELAY = 3,
+		WAVE_INTERVAL_START = 4,
+		WAVE_INTERVAL_MIN = 1.5,
+		METEORS_PER_WAVE_START = 2,
+		METEORS_PER_WAVE_MAX = 8,
+		-- Telegraph: the ground marker shows this long before the meteor starts falling.
+		WARNING_SECONDS = 1.25,
+		FALL_SECONDS = 0.9,
+		DROP_HEIGHT = 80,
+		IMPACT_RADIUS = 6,
+		METEOR_SIZE = 5,
+	},
+
+	Remotes = {
+		FOLDER_NAME = "Game001Remotes",
+		STATE_CHANGED = "StateChanged", -- server -> client: full snapshot
+		REQUEST_SNAPSHOT = "RequestSnapshot", -- client -> server: no args
+		SET_AFK = "SetAfk", -- client -> server: (isAfk: boolean)
+	},
+
+	-- Token bucket per player per remote: `capacity` requests at once, refilling
+	-- `refillPerSecond` tokens each second.
+	RateLimits = {
+		RequestSnapshot = { capacity = 3, refillPerSecond = 1 },
+		SetAfk = { capacity = 3, refillPerSecond = 1 },
+	},
+
+	-- Server-side analytics (AnalyticsService). Calls are wrapped so failures never break play.
+	ANALYTICS_ENABLED = true,
+
+	-- Runs ServerStorage.Tests.RunAll when a Studio playtest starts. Never runs in live servers.
+	RUN_TESTS_IN_STUDIO = true,
+
+	-- Extra logging with the [Game001] prefix.
+	DEBUG = false,
+}
+
+return deepFreeze(Config)

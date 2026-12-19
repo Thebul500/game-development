@@ -1,0 +1,11 @@
+*.rbxl
+*.rbxlx
+*.rbxm
+*.rbxmx
+*.rbxl.lock
+*.rbxlx.lock
+node_modules/
+.DS_Store
+.env
+.env.*
+!.env.example
