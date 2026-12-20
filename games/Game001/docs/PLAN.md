@@ -80,3 +80,37 @@ Modifier announcement card and round tag, first-round tip, final-10-seconds puls
 
 ## Tests (`tests/`)
 New `Modifiers.spec`, `StatsSchema.spec`; update `Protocol.spec` and `Config.spec`.
+
+---
+
+# Round 3 plan
+
+Rounds 1 and 2 are built. Round 3 takes the remaining ideas from RESEARCH.md ("next milestone ideas") and closes the
+gap in the playtest log: its headless checks were not in the repo, so nobody else could rerun them.
+
+Real Roblox badges have to be created on Roblox, which an agent must not do. Streak milestones are shown in game instead.
+
+## Shared contract (done by coordinator)
+- `rokit.toml`, `selene.toml`, `stylua.toml`, `tools/check.sh` (every check that needs no Studio), `tools/headless/unit.luau`.
+- `Config.Leaderboard` block added. `Protocol` is unchanged: milestones come from `streak` and `bestStreak`, already sent.
+
+## A. Streak milestones (client and shared)
+| File | Change |
+| --- | --- |
+| `src/shared/Milestones.luau` (new, pure) | `List` (ascending, each `{ streak, name }`), `current(streak)` (highest reached or nil), `reachedAt(streak)` (only when the streak is exactly a milestone), `next(streak)` (next one or nil). |
+| `src/client/RoundHud.luau`, `Theme.luau` | Status pill shows the current milestone name; Results celebrates a milestone just reached, otherwise says how many more survivals the next one needs. |
+| `tests/Milestones.spec.luau` (new) | |
+
+## B. Survivals leaderboard (server)
+| File | Change |
+| --- | --- |
+| `src/server/DataStoreErrors.luau` (new, pure) | `isAccessError(err)`, moved out of StatsStore. |
+| `src/server/LeaderboardSchema.luau` (new, pure) | Key and value parsing, ranking, the display rows. |
+| `src/server/LeaderboardService.luau` (new) | Writes survivals (never lowers a stored value), reads the top list on a timer, falls back to this server's players. Adds no second "saving unavailable" warning. |
+| `src/server/LeaderboardBoard.luau` (new) | Builds the lobby board and renders rows. |
+| `StatsStore.luau`, `RoundService.luau`, `Main.server.luau` | Use `DataStoreErrors`; report each survival; start the service. |
+| `tests/DataStoreErrors.spec.luau`, `tests/LeaderboardSchema.spec.luau` (new) | |
+
+## C. Headless simulation (tools)
+`tools/headless/sim.luau` boots the real server scripts from the built place against fake Roblox services on a virtual
+clock and checks whole rounds, the three priority checks, remote abuse and saving. `tools/check.sh` runs it.

@@ -90,6 +90,19 @@ local Config = {
 		SHUTDOWN_WAIT_SECONDS = 25,
 	},
 
+	-- All-time Survivals leaderboard: an OrderedDataStore plus a board in the lobby. Uses the
+	-- same key format and Studio suffix as Stats. Without DataStores it ranks this server only.
+	Leaderboard = {
+		ENABLED = true,
+		STORE_NAME = "Game001_Survivals_v1",
+		MAX_ENTRIES = 10,
+		REFRESH_SECONDS = 60,
+		BOARD_NAME = "Game001_Leaderboard",
+		-- Board centre relative to the lobby SpawnLocation; it faces the spawn.
+		BOARD_OFFSET = Vector3.new(0, 8, -24),
+		BOARD_SIZE = Vector3.new(16, 14, 1),
+	},
+
 	-- Server-side analytics (AnalyticsService). Calls are wrapped so failures never break play.
 	ANALYTICS_ENABLED = true,
 
